@@ -216,7 +216,7 @@ class UserController extends BaseController
             // 2. Crear Registro en 'users' (asociado al id_persona)
             echo "guardando usuario----";
             $user = User::create([
-                'name'       => $request->input('name', $request->input('nombre')),
+                'name'       => strtoupper($request->input('name', $request->input('nombre'))),
                 'email'      => $request->input('email'),
                 'password'   => Hash::make($request->input('password')),
                 'id_perfil'  => $request->input('perfil'),
@@ -237,7 +237,7 @@ class UserController extends BaseController
                     'telefono'   => $request->input('telefono'),
                     'email'      => $request->input('email'),
                     'estatus'    => 1,
-                    'fecha_in'   => now(),
+                    'fecha_in'   => date('Y-m-d'),
                 ]);
             }
 
