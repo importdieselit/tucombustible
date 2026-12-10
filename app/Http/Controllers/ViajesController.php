@@ -1563,341 +1563,373 @@ public function updateGuiaData(Request $request, $viajeId)
         return view('viajes.imprimir', compact('viaje'));
     }
 
-   public function reporteEstrategico(Request $request)
-    {
-        $fechaInicio        = $request->input('fecha_inicio', now()->startOfMonth()->toDateString());
-        $fechaFin           = $request->input('fecha_fin', now()->endOfMonth()->toDateString());
-        $choferId           = $request->input('chofer_id');
-        $clienteId          = $request->input('cliente_id');
-        $destino            = $request->input('destino_ciudad');
-        $status             = $request->input('status');
-        $tipoOperacion      = $request->input('tipo_operacion');
-        $tipoCombustibleId  = $request->input('tipo_combustible_id');
-        $agruparPor         = $request->input('agrupar_por', 'ninguno');
+  public function reporteEstrategico(Request $request)
+{
+    $fechaInicio       = $request->input('fecha_inicio', now()->startOfMonth()->toDateString());
+    $fechaFin          = $request->input('fecha_fin', now()->endOfMonth()->toDateString());
+    $choferId          = $request->input('chofer_id');
+    $destino           = $request->input('destino_ciudad');
+    $status            = $request->input('status');
+    $tipoOperacion     = $request->input('tipo_operacion');
+    $tipoCombustibleId = $request->input('tipo_combustible_id');
+    $agruparPor        = $request->input('agrupar_por', 'ninguno');
 
-        $mapaTipos = [
-            1 => 'Venta MGO',
-            2 => 'Venta Industrial',
-            3 => 'Fletes',
-            4 => 'Compras'
-        ];
+    // Soporte para selección múltiple (cliente_ids[]) y retrocompatibilidad con cliente_id
+    $rawClienteIds = $request->input('cliente_ids', []);
+    if (!is_array($rawClienteIds)) {
+        $rawClienteIds = !empty($rawClienteIds) ? [$rawClienteIds] : [];
+    }
+    if (empty($rawClienteIds) && $request->filled('cliente_id')) {
+        $rawClienteIds = [$request->input('cliente_id')];
+    }
+    $clienteIdsSeleccionados = array_values(array_unique(array_filter(array_map('intval', $rawClienteIds))));
 
-        // 1. RESOLVER JERARQUÍA DE CLIENTES
-        $clienteSeleccionado = null;
-        $clientIds = [];
-        $esClientePrincipal = false;
+    $mapaTipos = [
+        1 => 'Venta MGO',
+        2 => 'Venta Industrial',
+        3 => 'Fletes',
+        4 => 'Compras'
+    ];
 
-        if ($clienteId) {
-            $clienteSeleccionado = Cliente::with('sucursales')->find($clienteId);
-            if ($clienteSeleccionado) {
-                if ($clienteSeleccionado->parent == 0 || is_null($clienteSeleccionado->parent)) {
-                    $esClientePrincipal = true;
-                    $clientIds = array_merge([$clienteSeleccionado->id], $clienteSeleccionado->sucursales->pluck('id')->toArray());
-                } else {
-                    $clientIds = [$clienteSeleccionado->id];
-                }
+    // 1. RESOLVER JERARQUÍA DE MÚLTIPLES CLIENTES
+    $clientesSeleccionados = collect();
+    $clientIds = [];
+    $esClientePrincipal = false;
+
+    if (!empty($clienteIdsSeleccionados)) {
+        $clientesSeleccionados = Cliente::with('sucursales')
+            ->whereIn('id', $clienteIdsSeleccionados)
+            ->get();
+
+        foreach ($clientesSeleccionados as $cliSel) {
+            $clientIds[] = $cliSel->id;
+            if ($cliSel->parent == 0 || is_null($cliSel->parent)) {
+                $esClientePrincipal = true;
+                $sucursalIds = $cliSel->sucursales->pluck('id')->toArray();
+                $clientIds = array_merge($clientIds, $sucursalIds);
             }
         }
+        $clientIds = array_values(array_unique($clientIds));
+    }
 
-        // 2. QUERY BASE CON EAGER LOADING DE COMPRA COMBUSTIBLE
-        $query = Viaje::with([
-            'chofer.persona', 
-            'ayudante_chofer.persona', 
-            'despachos.cliente.padre', 
-            'cliente.padre', 
-            'vehiculo', 
-            'tipoCombustible', 
-            'compraCombustible' // Relación con compras_combustible
-        ])->whereBetween('fecha_salida', [$fechaInicio . ' 00:00:00', $fechaFin . ' 23:59:59']);
+    // Mantener $clienteSeleccionado por compatibilidad si solo se eligió uno
+    $clienteSeleccionado = $clientesSeleccionados->count() === 1 ? $clientesSeleccionados->first() : null;
+    $clienteId = $clienteSeleccionado?->id;
 
-        if ($choferId) $query->where('chofer_id', $choferId);
-        if ($destino)  $query->where('destino_ciudad', $destino);
-        if ($status)   $query->where('status', $status);
+    // 2. QUERY BASE CON EAGER LOADING DE COMPRA COMBUSTIBLE
+    $query = Viaje::with([
+        'chofer.persona',
+        'ayudante_chofer.persona',
+        'despachos.cliente.padre',
+        'cliente.padre',
+        'vehiculo',
+        'tipoCombustible',
+        'compraCombustible'
+    ])->whereBetween('fecha_salida', [$fechaInicio . ' 00:00:00', $fechaFin . ' 23:59:59']);
 
-        // FILTRO COMBINADO DE COMBUSTIBLE (Tanto en viajes.tipo_combustible_id como en compras_combustible.tipo)
-        if ($tipoCombustibleId) {
-            $query->where(function($q) use ($tipoCombustibleId) {
-                $q->where('tipo', $tipoCombustibleId)
-                  ->orWhereHas('compraCombustible', function($qCompra) use ($tipoCombustibleId) {
-                      $qCompra->where('tipo', $tipoCombustibleId);
-                  });
-            });
-        }
+    if ($choferId) $query->where('chofer_id', $choferId);
+    if ($destino)  $query->where('destino_ciudad', $destino);
+    if ($status)   $query->where('status', $status);
 
-        if (!empty($clientIds)) {
-            $query->where(function($q) use ($clientIds) {
-                $q->whereIn('cliente_id', $clientIds)
-                ->orWhereHas('despachos', function($qd) use ($clientIds) {
+    if ($tipoCombustibleId) {
+        $query->where(function ($q) use ($tipoCombustibleId) {
+            $q->where('tipo', $tipoCombustibleId)
+                ->orWhereHas('compraCombustible', function ($qCompra) use ($tipoCombustibleId) {
+                    $qCompra->where('tipo', $tipoCombustibleId);
+                });
+        });
+    }
+
+    if (!empty($clientIds)) {
+        $query->where(function ($q) use ($clientIds) {
+            $q->whereIn('cliente_id', $clientIds)
+                ->orWhereHas('despachos', function ($qd) use ($clientIds) {
                     $qd->whereIn('cliente_id', $clientIds);
                 });
-            });
+        });
+    }
+
+    if ($tipoOperacion) {
+        if ($tipoOperacion === 'ventas') {
+            $query->whereIn('tipo_planificacion', [1, 2]);
+        } elseif (in_array((int)$tipoOperacion, [1, 2, 3, 4])) {
+            $query->where('tipo_planificacion', (int)$tipoOperacion);
         }
+    }
 
-        if ($tipoOperacion) {
-            if ($tipoOperacion === 'ventas') {
-                $query->whereIn('tipo_planificacion', [1, 2]);
-            } elseif (in_array((int)$tipoOperacion, [1, 2, 3, 4])) {
-                $query->where('tipo_planificacion', (int)$tipoOperacion);
-            }
+    $viajes = $query->get();
+
+    // HELPER EN MEMORIA PARA RESOLVER EL NOMBRE DEL COMBUSTIBLE
+    $resolverCombustible = function ($viaje) {
+        if ($viaje->tipoCombustible) {
+            return $viaje->tipoCombustible->nombre;
         }
+        $compra = $viaje->compraCombustible->first();
+        if ($compra && !empty($compra->tipo)) {
+            return $compra->tipo == 1 ? 'M.G.O.' : ($compra->tipo == 2 ? 'DIESEL' : 'Sin Especificar');
+        }
+        return 'Sin Especificar';
+    };
 
-        $viajes = $query->get();
+    // 3. TRANSFORMACIÓN DE VIAJES
+    $viajes->transform(function ($v) use ($clientIds, $resolverCombustible) {
+        $nombres = collect();
+        $litrosFiltrados = 0;
+        $tieneDespachos = $v->despachos->count() > 0;
 
-        // HELPER EN MEMORIA PARA RESOLVER EL NOMBRE DEL COMBUSTIBLE
-        $resolverCombustible = function($viaje) {
-            if ($viaje->tipoCombustible) {
-                return $viaje->tipoCombustible->nombre;
-            }
-            // Si es compra o no tiene tipoCombustible directo, busca en la primera compra asociada
-            $compra = $viaje->compraCombustible->first();
-            if ($compra && !empty($compra->tipo)) {
-                return $compra->tipo == 1 ? 'M.G.O.' : ($compra->tipo == 2 ? 'DIESEL
-                ' : 'Sin Especificar');
-            }
-            return 'Sin Especificar';
-        };
-
-        // 3. TRANSFORMACIÓN DE VIAJES
-        $viajes->transform(function($v) use ($clientIds, $resolverCombustible) {
-            $nombres = collect();
-            $litrosFiltrados = 0;
-            $tieneDespachos = $v->despachos->count() > 0;
-
-            if ($tieneDespachos) {
-                foreach ($v->despachos as $despacho) {
-                    $perteneceAlFiltro = empty($clientIds) || in_array($despacho->cliente_id, $clientIds);
-
-                    if ($perteneceAlFiltro) {
-                        $litrosFiltrados += $despacho->litros;
-
-                        if ($despacho->cliente) {
-                            $nombres->push($despacho->cliente->nombre);
-                        } elseif ($despacho->otro_cliente) {
-                            $nombres->push($despacho->otro_cliente);
-                        }
-                    }
-                }
-            } else {
-                $perteneceAlFiltro = empty($clientIds) || in_array($v->cliente_id, $clientIds);
+        if ($tieneDespachos) {
+            foreach ($v->despachos as $despacho) {
+                $perteneceAlFiltro = empty($clientIds) || in_array($despacho->cliente_id, $clientIds);
 
                 if ($perteneceAlFiltro) {
-                    $litrosFiltrados = $v->litros ?? 0;
+                    $litrosFiltrados += $despacho->litros;
 
-                    if ($v->cliente) $nombres->push($v->cliente->nombre);
-                    if ($v->otro_cliente) $nombres->push($v->otro_cliente);
-                    if ($v->nombre_cliente_externo) $nombres->push($v->nombre_cliente_externo);
+                    if ($despacho->cliente) {
+                        $nombres->push($despacho->cliente->nombre);
+                    } elseif ($despacho->otro_cliente) {
+                        $nombres->push($despacho->otro_cliente);
+                    }
                 }
             }
+        } else {
+            $perteneceAlFiltro = empty($clientIds) || in_array($v->cliente_id, $clientIds);
 
-            $v->clientes_despachados = $nombres->unique()->filter()->implode(', ') ?: 'Sin Cliente';
-            $v->litros_filtrados     = $litrosFiltrados;
-            $v->nombre_combustible   = $resolverCombustible($v);
+            if ($perteneceAlFiltro) {
+                $litrosFiltrados = $v->litros ?? 0;
 
-            // Mapeo del número de factura desde la relación compraCombustible
-            $v->numero_factura = $v->compraCombustible->pluck('numero_factura')->filter()->implode(', ') ?: 'N/A';
-
-            return $v;
-        });
-
-        // 4. DESGLOSE INDIVIDUAL DE DESPACHOS
-        $despachosDetalle = collect();
-        foreach ($viajes as $viaje) {
-            if ($viaje->despachos->count() > 0) {
-                foreach ($viaje->despachos as $despacho) {
-                    if (!empty($clientIds) && !in_array($despacho->cliente_id, $clientIds)) {
-                        continue;
-                    }
-                    $cliObj = $despacho->cliente;
-                    $despachosDetalle->push([
-                        'viaje_id'              => $viaje->id,
-                        'fecha'                 => $viaje->fecha_salida,
-                        'destino'               => $viaje->destino_ciudad,
-                        'chofer'                => $viaje->chofer ? ($viaje->chofer->persona->nombre . ' ' . $viaje->chofer->persona->apellido) : 'N/A',
-                        'ayudante'              => $viaje->ayudante_chofer ? ($viaje->ayudante_chofer->persona->nombre . ' ' . $viaje->ayudante_chofer->persona->apellido) : 'N/A',
-                        'cliente_nombre'        => $cliObj->nombre ?? ($despacho->otro_cliente ?? 'N/A'),
-                        'cliente_id'            => $despacho->cliente_id,
-                        'es_sucursal'           => $cliObj ? ($cliObj->parent > 0) : false,
-                        'padre_nombre'          => $cliObj && $cliObj->padre ? $cliObj->padre->nombre : null,
-                        'litros'                => $despacho->litros,
-                        'tipo_planificacion_id' => $viaje->tipo_planificacion,
-                        'tipo_operacion'        => $mapaTipos[$viaje->tipo_planificacion] ?? 'N/A',
-                        'tipo_combustible'      => $viaje->nombre_combustible,
-                    ]);
-                }
-            } else {
-                if (empty($clientIds) || in_array($viaje->cliente_id, $clientIds)) {
-                    $cliObj = $viaje->cliente;
-                    $despachosDetalle->push([
-                        'viaje_id'              => $viaje->id,
-                        'fecha'                 => $viaje->fecha_salida,
-                        'destino'               => $viaje->destino_ciudad,
-                        'chofer'                => $viaje->chofer ? ($viaje->chofer->persona->nombre . ' ' . $viaje->chofer->persona->apellido) : 'N/A',
-                        'ayudante'              => $viaje->ayudante_chofer ? ($viaje->ayudante_chofer->persona->nombre . ' ' . $viaje->ayudante_chofer->persona->apellido) : 'N/A',
-                        'cliente_nombre'        => $cliObj->nombre ?? ($viaje->otro_cliente ?? 'N/A'),
-                        'cliente_id'            => $viaje->cliente_id,
-                        'es_sucursal'           => $cliObj ? ($cliObj->parent > 0) : false,
-                        'padre_nombre'          => $cliObj && $cliObj->padre ? $cliObj->padre->nombre : null,
-                        'litros'                => $viaje->litros ?? 0,
-                        'tipo_planificacion_id' => $viaje->tipo_planificacion,
-                        'tipo_operacion'        => $mapaTipos[$viaje->tipo_planificacion] ?? 'N/A',
-                        'tipo_combustible'      => $viaje->nombre_combustible,
-                    ]);
-                }
+                if ($v->cliente) $nombres->push($v->cliente->nombre);
+                if ($v->otro_cliente) $nombres->push($v->otro_cliente);
+                if ($v->nombre_cliente_externo) $nombres->push($v->nombre_cliente_externo);
             }
         }
 
-        // 5. KPIs GENERALES
-        $totalViajes = $viajes->count();
+        $v->clientes_despachados = $nombres->unique()->filter()->implode(', ') ?: 'Sin Cliente';
+        $v->litros_filtrados     = $litrosFiltrados;
+        $v->nombre_combustible   = $resolverCombustible($v);
+        $v->numero_factura       = $v->compraCombustible->pluck('numero_factura')->filter()->implode(', ') ?: 'N/A';
 
-        $despachosVentas = $despachosDetalle->whereIn('tipo_planificacion_id', [1, 2]);
-        $totalDespachos  = $despachosVentas->count();
-        $totalLitros     = $despachosVentas->sum('litros');
+        return $v;
+    });
 
-        $viajesCompras      = $viajes->where('tipo_planificacion', 4);
-        $totalCompras       = $viajesCompras->count();
-        $totalLitrosCompras = $viajesCompras->sum('litros_filtrados');
-
-        // Agrupaciones de gráficos
-        $viajesPorDestino  = $viajes->groupBy(fn($v) => $v->destino_ciudad ?: 'Sin Destino')->map->count()->sortDesc()->take(5);
-        $viajesPorStatus   = $viajes->groupBy(fn($v) => $v->status ?: 'Sin Estatus')->map->count();
-        $viajesPorChofer   = $viajes->groupBy(fn($v) => $v->chofer ? ($v->chofer->persona->nombre . ' ' . $v->chofer->persona->apellido) : 'Sin Chofer')->map->count()->sortDesc();
-        $viajesPorAyudante = $viajes->filter(fn($v) => $v->ayudante_chofer != null)
-            ->groupBy(fn($v) => $v->ayudante_chofer->persona->nombre . ' ' . $v->ayudante_chofer->persona->apellido)
-            ->map->count()->sortDesc();
-
-        // 6. LÓGICA DE AGRUPACIÓN
-        $tablaAgrupada = null;
-        $tablaAgrupadaAyudantes = null;
-        $tablasPorTipo = null;
-        $tablaAgrupadaSucursales = null;
-
-        if ($agruparPor === 'chofer') {
-            $tablaAgrupada = $viajes->groupBy(function($v) {
-                return $v->chofer ? ($v->chofer->persona->nombre . ' ' . $v->chofer->persona->apellido) : 'Sin Chofer';
-            })->map(function($items, $key) {
-                return [
-                    'criterio'     => $key,
-                    'total_viajes' => $items->count(),
-                    'total_litros' => $items->sum('litros_filtrados')
-                ];
-            })->sortByDesc('total_viajes');
-
-            $tablaAgrupadaAyudantes = $viajes->filter(fn($v) => $v->ayudante_chofer != null)
-                ->groupBy(function($v) {
-                    return $v->ayudante_chofer->persona->nombre . ' ' . $v->ayudante_chofer->persona->apellido;
-                })->map(function($items, $key) {
-                    return [
-                        'criterio'     => $key,
-                        'total_viajes' => $items->count(),
-                        'total_litros' => $items->sum('litros_filtrados')
-                    ];
-                })->sortByDesc('total_viajes');
-
-        } elseif ($agruparPor === 'destino') {
-            $tablaAgrupada = $viajes->groupBy('destino_ciudad')->map(function($items, $key) {
-                return [
-                    'criterio'     => $key ?: 'Sin Destino',
-                    'total_viajes' => $items->count(),
-                    'total_litros' => $items->sum('litros_filtrados')
-                ];
-            })->sortByDesc('total_viajes');
-
-        } elseif ($agruparPor === 'cliente') {
-            $todosClientes = Cliente::all()->keyBy('id');
-
-            // 1. Agrupación Padre/Consolidada (Ya existía)
-            $tablaAgrupada = $despachosDetalle->groupBy(function($item) use ($todosClientes) {
-                $cli = $todosClientes->get($item['cliente_id']);
-                if ($cli) {
-                    if ($cli->parent > 0 && $parentCli = $todosClientes->get($cli->parent)) {
-                        return $parentCli->nombre . ' (Principal)';
-                    }
-                    return $cli->nombre;
+    // 4. DESGLOSE INDIVIDUAL DE DESPACHOS
+    $despachosDetalle = collect();
+    foreach ($viajes as $viaje) {
+        if ($viaje->despachos->count() > 0) {
+            foreach ($viaje->despachos as $despacho) {
+                if (!empty($clientIds) && !in_array($despacho->cliente_id, $clientIds)) {
+                    continue;
                 }
-                return $item['cliente_nombre'] ?: 'Sin Cliente';
-            })->map(function($items, $key) {
-                return [
-                    'criterio'        => $key,
-                    'total_viajes'    => $items->pluck('viaje_id')->unique()->count(),
-                    'total_despachos' => $items->count(),
-                    'total_litros'    => $items->sum('litros')
-                ];
-            })->sortByDesc('total_litros');
-
-            // 2. Agrupación por Sucursales (Solo si hay un cliente principal filtrado)
-            if ($esClientePrincipal) {
-                $tablaAgrupadaSucursales = $despachosDetalle->groupBy(function($item) use ($todosClientes) {
-                    $cli = $todosClientes->get($item['cliente_id']);
-                    // Aquí agrupamos por el nombre real de cada sucursal/cliente
-                    return $cli ? $cli->nombre : ($item['cliente_nombre'] ?: 'Sin Cliente');
-                })->map(function($items, $key) {
-                    return [
-                        'sucursal'        => $key,
-                        'total_viajes'    => $items->pluck('viaje_id')->unique()->count(),
-                        'total_despachos' => $items->count(),
-                        'total_litros'    => $items->sum('litros')
-                    ];
-                })->sortByDesc('total_litros');
+                $cliObj = $despacho->cliente;
+                $despachosDetalle->push([
+                    'viaje_id'              => $viaje->id,
+                    'fecha'                 => $viaje->fecha_salida,
+                    'destino'               => $viaje->destino_ciudad,
+                    'chofer'                => $viaje->chofer ? ($viaje->chofer->persona->nombre . ' ' . $viaje->chofer->persona->apellido) : 'N/A',
+                    'ayudante'              => $viaje->ayudante_chofer ? ($viaje->ayudante_chofer->persona->nombre . ' ' . $viaje->ayudante_chofer->persona->apellido) : 'N/A',
+                    'cliente_nombre'        => $cliObj->nombre ?? ($despacho->otro_cliente ?? 'N/A'),
+                    'cliente_id'            => $despacho->cliente_id,
+                    'es_sucursal'           => $cliObj ? ($cliObj->parent > 0) : false,
+                    'padre_nombre'          => $cliObj && $cliObj->padre ? $cliObj->padre->nombre : null,
+                    'litros'                => $despacho->litros,
+                    'tipo_planificacion_id' => $viaje->tipo_planificacion,
+                    'tipo_operacion'        => $mapaTipos[$viaje->tipo_planificacion] ?? 'N/A',
+                    'tipo_combustible'      => $viaje->nombre_combustible,
+                ]);
             }
-
-        } elseif ($agruparPor === 'tipo_operacion') {
-            $tablaAgrupada = $viajes->groupBy(function($v) use ($mapaTipos) {
-                return $mapaTipos[$v->tipo_planificacion] ?? 'Otros / No Definido';
-            })->map(function($items, $key) {
-                return [
-                    'criterio'     => $key,
-                    'total_viajes' => $items->count(),
-                    'total_litros' => $items->sum('litros_filtrados')
-                ];
-            })->sortByDesc('total_viajes');
-
-            $tablasPorTipo = $viajes->groupBy(function($v) use ($mapaTipos) {
-                return $mapaTipos[$v->tipo_planificacion] ?? 'Otros / No Definido';
-            });
-
-        } elseif ($agruparPor === 'tipo_combustible') {
-            $tablaAgrupada = $viajes->groupBy('nombre_combustible')->map(function($items, $key) {
-                return [
-                    'criterio'     => $key,
-                    'total_viajes' => $items->count(),
-                    'total_litros' => $items->sum('litros_filtrados')
-                ];
-            })->sortByDesc('total_litros');
-
-            $tablasPorTipo = $viajes->groupBy('nombre_combustible');
-
-        } elseif ($agruparPor === 'operacion_combustible') {
-            // Permite separar Compras en Compras (MGO), Compras (Industrial), Ventas (MGO), etc.
-            $tablaAgrupada = $viajes->groupBy(function($v) use ($mapaTipos) {
-                $operacion = $mapaTipos[$v->tipo_planificacion] ?? 'Otros';
-                return $operacion . ' (' . $v->nombre_combustible . ')';
-            })->map(function($items, $key) {
-                return [
-                    'criterio'     => $key,
-                    'total_viajes' => $items->count(),
-                    'total_litros' => $items->sum('litros_filtrados')
-                ];
-            })->sortByDesc('total_litros');
-
-            $tablasPorTipo = $viajes->groupBy(function($v) use ($mapaTipos) {
-                $operacion = $mapaTipos[$v->tipo_planificacion] ?? 'Otros';
-                return $operacion . ' (' . $v->nombre_combustible . ')';
-            });
+        } else {
+            if (empty($clientIds) || in_array($viaje->cliente_id, $clientIds)) {
+                $cliObj = $viaje->cliente;
+                $despachosDetalle->push([
+                    'viaje_id'              => $viaje->id,
+                    'fecha'                 => $viaje->fecha_salida,
+                    'destino'               => $viaje->destino_ciudad,
+                    'chofer'                => $viaje->chofer ? ($viaje->chofer->persona->nombre . ' ' . $viaje->chofer->persona->apellido) : 'N/A',
+                    'ayudante'              => $viaje->ayudante_chofer ? ($viaje->ayudante_chofer->persona->nombre . ' ' . $viaje->ayudante_chofer->persona->apellido) : 'N/A',
+                    'cliente_nombre'        => $cliObj->nombre ?? ($viaje->otro_cliente ?? 'N/A'),
+                    'cliente_id'            => $viaje->cliente_id,
+                    'es_sucursal'           => $cliObj ? ($cliObj->parent > 0) : false,
+                    'padre_nombre'          => $cliObj && $cliObj->padre ? $cliObj->padre->nombre : null,
+                    'litros'                => $viaje->litros ?? 0,
+                    'tipo_planificacion_id' => $viaje->tipo_planificacion,
+                    'tipo_operacion'        => $mapaTipos[$viaje->tipo_planificacion] ?? 'N/A',
+                    'tipo_combustible'      => $viaje->nombre_combustible,
+                ]);
+            }
         }
-
-        $clientes           = Cliente::with('padre')->orderBy('parent')->orderBy('nombre')->get();
-        $choferes           = Chofer::with('persona')->get();
-        $tiposCombustible   = TipoCombustible::orderBy('nombre')->get();
-        $destinos           = Viaje::distinct()->pluck('destino_ciudad')->filter();
-        $estadosDisponibles = Viaje::distinct()->pluck('status')->filter();
-
-        return view('viajes.reporte_estrategico', compact(
-            'viajes', 'tablaAgrupada', 'tablaAgrupadaAyudantes', 'tablasPorTipo', 'despachosDetalle', 
-            'tablaAgrupadaSucursales', 'agruparPor', 'totalViajes', 'totalDespachos', 'totalLitros', 
-            'totalCompras', 'totalLitrosCompras','clienteSeleccionado', 'esClientePrincipal', 'viajesPorDestino', 
-            'viajesPorChofer', 'viajesPorAyudante', 'viajesPorStatus','choferes', 'clientes', 'tiposCombustible', 
-            'destinos', 'estadosDisponibles', 'mapaTipos','fechaInicio', 'fechaFin', 'choferId', 'clienteId', 
-            'tipoCombustibleId', 'destino', 'status', 'tipoOperacion'
-        ));
     }
+
+    // 5. KPIs GENERALES
+    $totalViajes = $viajes->count();
+
+    $despachosVentas = $despachosDetalle->whereIn('tipo_planificacion_id', [1, 2]);
+    $totalDespachos  = $despachosVentas->count();
+    $totalLitros     = $despachosVentas->sum('litros');
+
+    $viajesCompras      = $viajes->where('tipo_planificacion', 4);
+    $totalCompras       = $viajesCompras->count();
+    $totalLitrosCompras = $viajesCompras->sum('litros_filtrados');
+
+    // Agrupaciones de gráficos
+    $viajesPorDestino  = $viajes->groupBy(fn($v) => $v->destino_ciudad ?: 'Sin Destino')->map->count()->sortDesc()->take(5);
+    $viajesPorStatus   = $viajes->groupBy(fn($v) => $v->status ?: 'Sin Estatus')->map->count();
+    $viajesPorChofer   = $viajes->groupBy(fn($v) => $v->chofer ? ($v->chofer->persona->nombre . ' ' . $v->chofer->persona->apellido) : 'Sin Chofer')->map->count()->sortDesc();
+    $viajesPorAyudante = $viajes->filter(fn($v) => $v->ayudante_chofer != null)
+        ->groupBy(fn($v) => $v->ayudante_chofer->persona->nombre . ' ' . $v->ayudante_chofer->persona->apellido)
+        ->map->count()->sortDesc();
+
+    // Gráficas específicas para clientes seleccionados (volumen en litros y cantidad de despachos)
+    $volumenPorCliente = $despachosDetalle
+        ->groupBy('cliente_nombre')
+        ->map(fn($items) => round($items->sum('litros'), 2))
+        ->sortDesc();
+
+    $despachosPorCliente = $despachosDetalle
+        ->groupBy('cliente_nombre')
+        ->map->count()
+        ->sortDesc();
+
+    // 6. LÓGICA DE AGRUPACIÓN Y TABLAS DE CLIENTES
+    $tablaAgrupada = null;
+    $tablaAgrupadaAyudantes = null;
+    $tablasPorTipo = null;
+    $tablaAgrupadaSucursales = null;
+    $tablaClientesFiltrados = null;
+
+    $todosClientes = Cliente::all()->keyBy('id');
+
+    $construirTablaClientes = function () use ($despachosDetalle, $todosClientes) {
+        return $despachosDetalle->groupBy(function ($item) use ($todosClientes) {
+            $cli = $todosClientes->get($item['cliente_id']);
+            if ($cli) {
+                if ($cli->parent > 0 && $parentCli = $todosClientes->get($cli->parent)) {
+                    return $parentCli->nombre . ' (Principal)';
+                }
+                return $cli->nombre;
+            }
+            return $item['cliente_nombre'] ?: 'Sin Cliente';
+        })->map(function ($items, $key) {
+            return [
+                'criterio'        => $key,
+                'total_viajes'    => $items->pluck('viaje_id')->unique()->count(),
+                'total_despachos' => $items->count(),
+                'total_litros'    => $items->sum('litros')
+            ];
+        })->sortByDesc('total_litros');
+    };
+
+    $construirTablaSucursales = function () use ($despachosDetalle, $todosClientes) {
+        return $despachosDetalle->groupBy(function ($item) use ($todosClientes) {
+            $cli = $todosClientes->get($item['cliente_id']);
+            return $cli ? $cli->nombre : ($item['cliente_nombre'] ?: 'Sin Cliente');
+        })->map(function ($items, $key) {
+            return [
+                'sucursal'        => $key,
+                'total_viajes'    => $items->pluck('viaje_id')->unique()->count(),
+                'total_despachos' => $items->count(),
+                'total_litros'    => $items->sum('litros')
+            ];
+        })->sortByDesc('total_litros');
+    };
+
+    if (!empty($clienteIdsSeleccionados)) {
+        $tablaClientesFiltrados = $construirTablaClientes();
+        if ($esClientePrincipal) {
+            $tablaAgrupadaSucursales = $construirTablaSucursales();
+        }
+    }
+
+    if ($agruparPor === 'chofer') {
+        $tablaAgrupada = $viajes->groupBy(function ($v) {
+            return $v->chofer ? ($v->chofer->persona->nombre . ' ' . $v->chofer->persona->apellido) : 'Sin Chofer';
+        })->map(function ($items, $key) {
+            return [
+                'criterio'     => $key,
+                'total_viajes' => $items->count(),
+                'total_litros' => $items->sum('litros_filtrados')
+            ];
+        })->sortByDesc('total_viajes');
+
+        $tablaAgrupadaAyudantes = $viajes->filter(fn($v) => $v->ayudante_chofer != null)
+            ->groupBy(function ($v) {
+                return $v->ayudante_chofer->persona->nombre . ' ' . $v->ayudante_chofer->persona->apellido;
+            })->map(function ($items, $key) {
+                return [
+                    'criterio'     => $key,
+                    'total_viajes' => $items->count(),
+                    'total_litros' => $items->sum('litros_filtrados')
+                ];
+            })->sortByDesc('total_viajes');
+    } elseif ($agruparPor === 'destino') {
+        $tablaAgrupada = $viajes->groupBy('destino_ciudad')->map(function ($items, $key) {
+            return [
+                'criterio'     => $key ?: 'Sin Destino',
+                'total_viajes' => $items->count(),
+                'total_litros' => $items->sum('litros_filtrados')
+            ];
+        })->sortByDesc('total_viajes');
+    } elseif ($agruparPor === 'cliente') {
+        $tablaAgrupada = $construirTablaClientes();
+        if ($esClientePrincipal) {
+            $tablaAgrupadaSucursales = $construirTablaSucursales();
+        }
+    } elseif ($agruparPor === 'tipo_operacion') {
+        $tablaAgrupada = $viajes->groupBy(function ($v) use ($mapaTipos) {
+            return $mapaTipos[$v->tipo_planificacion] ?? 'Otros / No Definido';
+        })->map(function ($items, $key) {
+            return [
+                'criterio'     => $key,
+                'total_viajes' => $items->count(),
+                'total_litros' => $items->sum('litros_filtrados')
+            ];
+        })->sortByDesc('total_viajes');
+
+        $tablasPorTipo = $viajes->groupBy(function ($v) use ($mapaTipos) {
+            return $mapaTipos[$v->tipo_planificacion] ?? 'Otros / No Definido';
+        });
+    } elseif ($agruparPor === 'tipo_combustible') {
+        $tablaAgrupada = $viajes->groupBy('nombre_combustible')->map(function ($items, $key) {
+            return [
+                'criterio'     => $key,
+                'total_viajes' => $items->count(),
+                'total_litros' => $items->sum('litros_filtrados')
+            ];
+        })->sortByDesc('total_litros');
+
+        $tablasPorTipo = $viajes->groupBy('nombre_combustible');
+    } elseif ($agruparPor === 'operacion_combustible') {
+        $tablaAgrupada = $viajes->groupBy(function ($v) use ($mapaTipos) {
+            $operacion = $mapaTipos[$v->tipo_planificacion] ?? 'Otros';
+            return $operacion . ' (' . $v->nombre_combustible . ')';
+        })->map(function ($items, $key) {
+            return [
+                'criterio'     => $key,
+                'total_viajes' => $items->count(),
+                'total_litros' => $items->sum('litros_filtrados')
+            ];
+        })->sortByDesc('total_litros');
+
+        $tablasPorTipo = $viajes->groupBy(function ($v) use ($mapaTipos) {
+            $operacion = $mapaTipos[$v->tipo_planificacion] ?? 'Otros';
+            return $operacion . ' (' . $v->nombre_combustible . ')';
+        });
+    }
+
+    $clientes           = Cliente::with('padre')->orderBy('parent')->orderBy('nombre')->get();
+    $choferes           = Chofer::with('persona')->get();
+    $tiposCombustible   = TipoCombustible::orderBy('nombre')->get();
+    $destinos           = Viaje::distinct()->pluck('destino_ciudad')->filter();
+    $estadosDisponibles = Viaje::distinct()->pluck('status')->filter();
+
+    return view('viajes.reporte_estrategico', compact(
+        'viajes', 'tablaAgrupada', 'tablaAgrupadaAyudantes', 'tablasPorTipo', 'despachosDetalle',
+        'tablaAgrupadaSucursales', 'tablaClientesFiltrados', 'agruparPor', 'totalViajes',
+        'totalDespachos', 'totalLitros', 'totalCompras', 'totalLitrosCompras',
+        'clienteSeleccionado', 'clientesSeleccionados', 'clienteIdsSeleccionados',
+        'esClientePrincipal', 'viajesPorDestino', 'viajesPorChofer', 'viajesPorAyudante',
+        'viajesPorStatus', 'volumenPorCliente', 'despachosPorCliente', 'choferes', 'clientes',
+        'tiposCombustible', 'destinos', 'estadosDisponibles', 'mapaTipos', 'fechaInicio',
+        'fechaFin', 'choferId', 'clienteId', 'tipoCombustibleId', 'destino', 'status',
+        'tipoOperacion'
+    ));
+}
 }
