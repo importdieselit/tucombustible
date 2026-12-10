@@ -10,7 +10,7 @@
             display: none !important;
         }
         body { background-color: #fff !important; font-size: 11pt; }
-        .container-fluid { width: 100% !important; padding: 0 !important; margin: 0 !important; }
+        .container-fluid { width: 100% !important; padding: 0 !important; margin: 0 !impor  tant; }
         .card { border: 1px solid #ddd !important; box-shadow: none !important; margin-bottom: 15px !important; page-break-inside: avoid; }
         .table-responsive { overflow: visible !important; }
         .print-header { display: block !important; margin-bottom: 15px; text-align: center; }
@@ -61,11 +61,10 @@
                     </select>
                 </div>
                 <div class="col-md-2">
-                    <label for="cliente_id">Cliente</label>
-                    <select name="cliente_id" id="cliente_id" class="form-control">
-                        <option value="">Todos los clientes</option>
+                    <label for="cliente_id">Clientes</label>
+                    <select name="cliente_ids[]" id="cliente_id" class="form-control" multiple>
                         @foreach($clientes as $cli)
-                            <option value="{{ $cli->id }}" {{ $clienteId == $cli->id ? 'selected' : '' }}>
+                            <option value="{{ $cli->id }}" {{ in_array($cli->id, $clienteIdsSeleccionados ?? []) ? 'selected' : '' }}>
                                 @if($cli->parent == 0 || is_null($cli->parent))
                                     [Principal] {{ $cli->nombre }}
                                 @else
@@ -130,20 +129,17 @@
     </div>
 
     <!-- TARJETA DE RESUMEN DE CLIENTE PRINCIPAL -->
-    @if($clienteSeleccionado)
+   @if(isset($clientesSeleccionados) && $clientesSeleccionados->count() > 0)
         <div class="card border-left-info shadow mb-4">
             <div class="card-body">
                 <div class="row align-items-center">
                     <div class="col mr-2">
                         <div class="text-xs font-weight-bold text-info text-uppercase mb-1">
-                            Resumen de Despachos | Cliente {{ $esClientePrincipal ? 'Principal (Incluye Sucursales)' : 'Sucursal' }}
+                            Resumen de Despachos | {{ $clientesSeleccionados->count() > 1 ? 'Clientes Seleccionados' : ($esClientePrincipal ? 'Cliente Principal (Incluye Sucursales)' : 'Sucursal') }}
                         </div>
                         <div class="h5 mb-0 font-weight-bold text-gray-800">
-                            {{ $clienteSeleccionado->nombre }}
+                            {{ $clientesSeleccionados->pluck('nombre')->implode(', ') }}
                         </div>
-                        @if(!$esClientePrincipal && $clienteSeleccionado->padre)
-                            <div class="small text-muted">Pertenece a: <strong>{{ $clienteSeleccionado->padre->nombre }}</strong></div>
-                        @endif
                     </div>
                     <div class="col-auto text-center border-start px-4">
                         <div class="text-xs font-weight-bold text-uppercase text-muted">Total Despachos</div>
@@ -255,9 +251,161 @@
                 <div class="card-body"><div id="statusChart" style="width:100%; min-height:280px;"></div></div>
             </div>
         </div>
+        @if(isset($clienteIdsSeleccionados) && count($clienteIdsSeleccionados) > 0)
+            <div class="col-md-6 mb-4 chart-container" id="cardChartVolumenCliente">
+                <div class="card shadow">
+                    <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                        <h6 class="m-0 font-weight-bold text-success">Volumen Despachado por Cliente (Lts)</h6>
+                        <div class="form-check form-switch no-print">
+                            <input class="form-check-input print-toggle" type="checkbox" id="printVolCliente" checked data-target="cardChartVolumenCliente">
+                            <label class="form-check-label small" for="printVolCliente">Imprimir</label>
+                        </div>
+                    </div>
+                    <div class="card-body"><div id="volumenClienteChart" style="width:100%; min-height:280px;"></div></div>
+                </div>
+            </div>
+
+            <div class="col-md-6 mb-4 chart-container" id="cardChartDespachosCliente">
+                <div class="card shadow">
+                    <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                        <h6 class="m-0 font-weight-bold text-primary">Cantidad de Despachos por Cliente</h6>
+                        <div class="form-check form-switch no-print">
+                            <input class="form-check-input print-toggle" type="checkbox" id="printDespCliente" checked data-target="cardChartDespachosCliente">
+                            <label class="form-check-label small" for="printDespCliente">Imprimir</label>
+                        </div>
+                    </div>
+                    <div class="card-body"><div id="despachosClienteChart" style="width:100%; min-height:280px;"></div></div>
+                </div>
+            </div>
+        @endif
     </div>
 
     <!-- SECCIÓN DE TABLAS -->
+    @if(isset($clienteIdsSeleccionados) && count($clienteIdsSeleccionados) > 0 && isset($tablaClientesFiltrados))
+        <div class="card shadow mb-4">
+            <div class="card-header py-3 bg-dark text-white">
+                <h6 class="m-0 font-weight-bold"><i class="fas fa-user-tag"></i> Resumen de Clientes Seleccionados</h6>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-bordered table-striped" width="100%">
+                        <thead class="table-dark">
+                            <tr>
+                                <th>#</th>
+                                <th>Cliente Principal</th>
+                                <th class="text-center">Total Viajes</th>
+                                <th class="text-center">Total Despachos</th>
+                                <th class="text-end">Volumen Total (Lts)</th>
+                                <th class="text-center">% Part. Volumen</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse($tablaClientesFiltrados as $item)
+                                <tr>
+                                    <td>{{ $loop->iteration }}</td>
+                                    <td class="fw-bold">{{ $item['criterio'] }}</td>
+                                    <td class="text-center">{{ $item['total_viajes'] }}</td>
+                                    <td class="text-center">{{ $item['total_despachos'] }}</td>
+                                    <td class="text-end text-success fw-bold">{{ number_format($item['total_litros'], 2) }}</td>
+                                    <td class="text-center">
+                                        {{ $totalLitros > 0 ? number_format(($item['total_litros'] / $totalLitros) * 100, 1) : 0 }}%
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="6" class="text-center">Sin información para los clientes seleccionados.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        @if($esClientePrincipal && isset($tablaAgrupadaSucursales) && $tablaAgrupadaSucursales->count() > 0)
+            <div class="card shadow mb-4">
+                <div class="card-header py-3 bg-secondary text-white">
+                    <h6 class="m-0 font-weight-bold"><i class="fas fa-sitemap"></i> Desglose por Sucursales</h6>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-striped" width="100%">
+                            <thead class="table-secondary">
+                                <tr>
+                                    <th>#</th>
+                                    <th>Sucursal / Razón Social</th>
+                                    <th class="text-center">Total Viajes</th>
+                                    <th class="text-center">Total Despachos</th>
+                                    <th class="text-end">Volumen Total (Lts)</th>
+                                    <th class="text-center">% Part. Volumen</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach($tablaAgrupadaSucursales as $item)
+                                    <tr>
+                                        <td>{{ $loop->iteration }}</td>
+                                        <td class="fw-bold">{{ $item['sucursal'] }}</td>
+                                        <td class="text-center">{{ $item['total_viajes'] }}</td>
+                                        <td class="text-center">{{ $item['total_despachos'] }}</td>
+                                        <td class="text-end text-success fw-bold">{{ number_format($item['total_litros'], 2) }}</td>
+                                        <td class="text-center">
+                                            {{ $totalLitros > 0 ? number_format(($item['total_litros'] / $totalLitros) * 100, 1) : 0 }}%
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        @endif
+
+        <div class="card shadow mb-4">
+            <div class="card-header py-3 border-left-info">
+                <h6 class="m-0 font-weight-bold text-info"><i class="fas fa-list"></i> Detalle de Despachos de Clientes Seleccionados</h6>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-bordered table-striped table-sm" width="100%">
+                        <thead class="table-light">
+                            <tr>
+                                <th>ID Viaje</th>
+                                <th>Fecha</th>
+                                <th>Cliente Destinatario</th>
+                                <th>Relación Jerárquica</th>
+                                <th>Chofer</th>
+                                <th>Destino</th>
+                                <th>Combustible</th>
+                                <th class="text-end">Volumen (Lts)</th>
+                                <th>Operación</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse($despachosDetalle as $d)
+                                <tr>
+                                    <td><a href="{{ route('viajes.show', $d['viaje_id']) }}" target="_blank">#{{ $d['viaje_id'] }}</a></td>
+                                    <td>{{ \Carbon\Carbon::parse($d['fecha'])->format('d/m/Y H:i') }}</td>
+                                    <td class="fw-bold">{{ $d['cliente_nombre'] }}</td>
+                                    <td>
+                                        @if($d['es_sucursal'])
+                                            <span class="badge bg-warning text-dark">Sucursal de: {{ $d['padre_nombre'] }}</span>
+                                        @else
+                                            <span class="badge bg-success">Cliente Principal</span>
+                                        @endif
+                                    </td>
+                                    <td>{{ $d['chofer'] }}</td>
+                                    <td>{{ $d['destino'] ?? 'N/A' }}</td>
+                                    <td class="text-center"><span class="badge bg-secondary">{{ $d['tipo_combustible'] ?? 'N/A' }}</span></td>
+                                    <td class="text-end font-weight-bold text-success">{{ number_format($d['litros'], 2) }}</td>
+                                    <td><span class="badge bg-info text-dark">{{ $d['tipo_operacion'] }}</span></td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="9" class="text-center">No hay despachos para los clientes seleccionados.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    @endif
     @if(in_array($agruparPor, ['tipo_operacion', 'tipo_combustible', 'operacion_combustible']))
         
         <!-- TABLA RESUMEN AGRUPADO (Operaciones / Combustibles) -->
@@ -599,7 +747,7 @@
             </div>
         </div>
 
-    @else
+   @elseif(!isset($clienteIdsSeleccionados) || count($clienteIdsSeleccionados) === 0)
         <!-- TABLA DETALLADA GENERAL -->
         <div class="card shadow mb-4">
             <div class="card-header py-3">
@@ -667,15 +815,18 @@
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         new TomSelect('#cliente_id', {
+            plugins: ['remove_button'],
             create: false,
+            maxItems: null,
             sortField: {
                 field: "text",
                 direction: "asc"
             },
-            placeholder: "Buscar cliente..."
+            placeholder: "Seleccionar uno o más clientes..."
         });
     });
 </script>
+
 <script>
     (function() {
         document.addEventListener('change', function(e) {
@@ -721,6 +872,25 @@
                 },
                 credits: { enabled: false }
             };
+
+            const dataVolumenCliente = @json($volumenPorCliente ?? []);
+            const dataDespachosCliente = @json($despachosPorCliente ?? []);
+
+            if (document.getElementById('volumenClienteChart')) {
+                Highcharts.chart('volumenClienteChart', Highcharts.merge(commonColumnOptions, {
+                    xAxis: { categories: Object.keys(dataVolumenCliente) },
+                    yAxis: { min: 0, title: { text: 'Litros (Lts)' } },
+                    series: [{ name: 'Volumen (Lts)', data: Object.values(dataVolumenCliente), color: '#1cc88a' }]
+                }));
+            }
+
+            if (document.getElementById('despachosClienteChart')) {
+                Highcharts.chart('despachosClienteChart', Highcharts.merge(commonColumnOptions, {
+                    xAxis: { categories: Object.keys(dataDespachosCliente) },
+                    yAxis: { min: 0, title: { text: 'Despachos' } },
+                    series: [{ name: 'Despachos', data: Object.values(dataDespachosCliente), color: '#4e73df' }]
+                }));
+            }
 
             if (document.getElementById('choferesChart')) {
                 Highcharts.chart('choferesChart', Highcharts.merge(commonColumnOptions, {
