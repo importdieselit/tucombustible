@@ -789,7 +789,7 @@
                                 <th rowspan="2">Mes - Año</th>
                                 <th colspan="3" class="bg-success text-white">Ventas</th>
                                 <th colspan="3" class="bg-info text-dark">Compras</th>
-                                <th colspan="2" class="bg-secondary text-white">Consolidado</th>
+                                <th class="bg-secondary text-white">Consolidado</th>
                             </tr>
                             <tr>
                                 <th>Viajes</th>
@@ -798,8 +798,7 @@
                                 <th>Viajes</th>
                                 <th>Movs.</th>
                                 <th>Volumen (Lts)</th>
-                                <th>Total Lts</th>
-                                <th>Dif. (V - C)</th>
+                                <th>Dif. (C - V)</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -814,13 +813,12 @@
                                     <td class="text-center">{{ $item['viajes_compras'] }}</td>
                                     <td class="text-center">{{ $item['despachos_compras'] }}</td>
                                     <td class="text-end text-info fw-bold">{{ number_format($item['litros_compras'], 2) }}</td>
-                                    <td class="text-end fw-bold">{{ number_format($item['total_litros'], 2) }}</td>
                                     <td class="text-end fw-bold {{ $dif >= 0 ? 'text-primary' : 'text-danger' }}">
                                         {{ number_format($dif, 2) }}
                                     </td>
                                 </tr>
                             @empty
-                                <tr><td colspan="10" class="text-center">Sin datos registrados para el rango seleccionado.</td></tr>
+                                <tr><td colspan="9" class="text-center">Sin datos registrados para el rango seleccionado.</td></tr>
                             @endforelse
                         </tbody>
                         @if($tablaAgrupada && $tablaAgrupada->count() > 0)
@@ -833,8 +831,7 @@
                                     <td class="text-center">{{ $tablaAgrupada->sum('viajes_compras') }}</td>
                                     <td class="text-center">{{ $tablaAgrupada->sum('despachos_compras') }}</td>
                                     <td class="text-end text-info">{{ number_format($tablaAgrupada->sum('litros_compras'), 2) }}</td>
-                                    <td class="text-end">{{ number_format($tablaAgrupada->sum('total_litros'), 2) }}</td>
-                                    <td class="text-end">{{ number_format($tablaAgrupada->sum('litros_ventas') - $tablaAgrupada->sum('litros_compras'), 2) }}</td>
+                                    <td class="text-end">{{ number_format($tablaAgrupada->sum('litros_compras') - $tablaAgrupada->sum('litros_ventas'), 2) }}</td>
                                 </tr>
                             </tfoot>
                         @endif

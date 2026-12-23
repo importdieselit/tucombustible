@@ -1953,8 +1953,8 @@ public function updateGuiaData(Request $request, $viajeId)
                 'despachos_compras' => $despachosCompras,
                 'litros_compras'    => $litrosCompras,
                 'total_viajes'      => $items->count(),
-                'total_litros'      => $litrosVentas + $litrosCompras,
-                'balance_litros'    => $litrosVentas - $litrosCompras,
+               // 'total_litros'      => $litrosVentas + $litrosCompras,
+                'balance_litros'    => $litrosCompras - $litrosVentas,
             ];
         })->values();
 
