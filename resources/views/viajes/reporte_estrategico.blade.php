@@ -775,64 +775,6 @@
                 </div>
             </div>
         </div>
-
-    @else
-        <!-- TABLA DETALLADA GENERAL -->
-        <div class="card shadow mb-4">
-            <div class="card-header py-3">
-                <h6 class="m-0 font-weight-bold text-primary">Detalle General de Viajes</h6>
-            </div>
-            <div class="card-body">
-                <div class="table-responsive">
-                    <table class="table table-bordered table-striped table-hover" width="100%">
-                        <thead class="table-dark">
-                            <tr>
-                                <th>ID Viaje</th>
-                                <th>Fecha</th>
-                                <th>Tipo Operación</th>
-                                @if($tipoOperacion == '4')
-                                    <th>N° Factura</th>
-                                @endif
-                                <th>Combustible</th>
-                                <th>Destino</th>
-                                <th>Chofer</th>
-                                <th>Ayudante</th>
-                                <th class="text-end">Volumen (Lts)</th>
-                                <th>Cliente(s) Despachado(s)</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @forelse($viajes as $viaje)
-                                <tr>
-                                    <td><a href="{{ route('viajes.show', $viaje->id) }}" target="_blank">#{{ $viaje->id }}</a></td>
-                                    <td>{{ \Carbon\Carbon::parse($viaje->fecha_salida)->format('d/m/Y H:i') }}</td>
-                                    <td>
-                                        <span class="badge bg-light text-dark border">
-                                            {{ $mapaTipos[$viaje->tipo_planificacion] ?? 'N/A' }}
-                                        </span>
-                                    </td>
-                                    @if($tipoOperacion == '4')
-                                        <td class="text-center fw-bold">
-                                            <span class="badge bg-secondary">{{ $viaje->numero_factura }}</span>
-                                        </td>
-                                    @endif
-                                    <td class="text-center">
-                                        <span class="badge bg-info text-dark">{{ $viaje->nombre_combustible }}</span>
-                                    </td>
-                                    <td>{{ $viaje->destino_ciudad }}</td>
-                                    <td>{{ $viaje->chofer->persona->nombre ?? 'N/A' }}</td>
-                                    <td>{{ $viaje->ayudante_chofer->persona->nombre ?? 'N/A' }}</td>
-                                    <td class="text-end fw-bold">{{ number_format($viaje->litros_filtrados, 2) }}</td>
-                                    <td><small>{{ $viaje->clientes_despachados }}</small></td>
-                                </tr>
-                            @empty
-                                <tr><td colspan="{{ $tipoOperacion == '4' ? 10 : 9 }}" class="text-center">No se encontraron registros.</td></tr>
-                            @endforelse
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
     @elseif($agruparPor === 'mes_anio')
         <div class="card shadow mb-4">
             <div class="card-header py-3 bg-dark text-white">
@@ -916,6 +858,65 @@
                 </div>
             @endforeach
         @endif
+
+    @else
+        <!-- TABLA DETALLADA GENERAL -->
+        <div class="card shadow mb-4">
+            <div class="card-header py-3">
+                <h6 class="m-0 font-weight-bold text-primary">Detalle General de Viajes</h6>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-bordered table-striped table-hover" width="100%">
+                        <thead class="table-dark">
+                            <tr>
+                                <th>ID Viaje</th>
+                                <th>Fecha</th>
+                                <th>Tipo Operación</th>
+                                @if($tipoOperacion == '4')
+                                    <th>N° Factura</th>
+                                @endif
+                                <th>Combustible</th>
+                                <th>Destino</th>
+                                <th>Chofer</th>
+                                <th>Ayudante</th>
+                                <th class="text-end">Volumen (Lts)</th>
+                                <th>Cliente(s) Despachado(s)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse($viajes as $viaje)
+                                <tr>
+                                    <td><a href="{{ route('viajes.show', $viaje->id) }}" target="_blank">#{{ $viaje->id }}</a></td>
+                                    <td>{{ \Carbon\Carbon::parse($viaje->fecha_salida)->format('d/m/Y H:i') }}</td>
+                                    <td>
+                                        <span class="badge bg-light text-dark border">
+                                            {{ $mapaTipos[$viaje->tipo_planificacion] ?? 'N/A' }}
+                                        </span>
+                                    </td>
+                                    @if($tipoOperacion == '4')
+                                        <td class="text-center fw-bold">
+                                            <span class="badge bg-secondary">{{ $viaje->numero_factura }}</span>
+                                        </td>
+                                    @endif
+                                    <td class="text-center">
+                                        <span class="badge bg-info text-dark">{{ $viaje->nombre_combustible }}</span>
+                                    </td>
+                                    <td>{{ $viaje->destino_ciudad }}</td>
+                                    <td>{{ $viaje->chofer->persona->nombre ?? 'N/A' }}</td>
+                                    <td>{{ $viaje->ayudante_chofer->persona->nombre ?? 'N/A' }}</td>
+                                    <td class="text-end fw-bold">{{ number_format($viaje->litros_filtrados, 2) }}</td>
+                                    <td><small>{{ $viaje->clientes_despachados }}</small></td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="{{ $tipoOperacion == '4' ? 10 : 9 }}" class="text-center">No se encontraron registros.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+   
     @endif
 </div>
 @push('scripts')
