@@ -778,37 +778,66 @@
     @elseif($agruparPor === 'mes_anio')
         <div class="card shadow mb-4">
             <div class="card-header py-3 bg-dark text-white">
-                <h6 class="m-0 font-weight-bold"><i class="fas fa-calendar-alt"></i> Resumen Agrupado por Mes - Año</h6>
+                <h6 class="m-0 font-weight-bold"><i class="fas fa-calendar-alt"></i> Resumen Mensual: Ventas vs. Compras</h6>
             </div>
             <div class="card-body">
                 <div class="table-responsive">
-                    <table class="table table-bordered table-striped" width="100%">
-                        <thead class="table-dark">
+                    <table class="table table-bordered table-striped align-middle" width="100%">
+                        <thead class="table-dark text-center">
                             <tr>
-                                <th>#</th>
-                                <th>Mes - Año</th>
-                                <th class="text-center">Total Viajes</th>
-                                <th class="text-center">Total Despachos</th>
-                                <th class="text-end">Volumen Total (Lts)</th>
-                                <th class="text-center">% Part. Viajes</th>
+                                <th rowspan="2">#</th>
+                                <th rowspan="2">Mes - Año</th>
+                                <th colspan="3" class="bg-success text-white">Ventas</th>
+                                <th colspan="3" class="bg-info text-dark">Compras</th>
+                                <th colspan="2" class="bg-secondary text-white">Consolidado</th>
+                            </tr>
+                            <tr>
+                                <th>Viajes</th>
+                                <th>Despachos</th>
+                                <th>Volumen (Lts)</th>
+                                <th>Viajes</th>
+                                <th>Movs.</th>
+                                <th>Volumen (Lts)</th>
+                                <th>Total Lts</th>
+                                <th>Dif. (V - C)</th>
                             </tr>
                         </thead>
                         <tbody>
                             @forelse($tablaAgrupada as $item)
+                                @php $dif = $item['balance_litros'] ?? ($item['litros_ventas'] - $item['litros_compras']); @endphp
                                 <tr>
-                                    <td>{{ $loop->iteration }}</td>
+                                    <td class="text-center">{{ $loop->iteration }}</td>
                                     <td class="fw-bold">{{ $item['criterio'] }}</td>
-                                    <td class="text-center">{{ $item['total_viajes'] }}</td>
-                                    <td class="text-center">{{ $item['total_despachos'] }}</td>
-                                    <td class="text-end text-success fw-bold">{{ number_format($item['total_litros'], 2) }}</td>
-                                    <td class="text-center">
-                                        {{ $totalViajes > 0 ? number_format(($item['total_viajes'] / $totalViajes) * 100, 1) : 0 }}%
+                                    <td class="text-center">{{ $item['viajes_ventas'] }}</td>
+                                    <td class="text-center">{{ $item['despachos_ventas'] }}</td>
+                                    <td class="text-end text-success fw-bold">{{ number_format($item['litros_ventas'], 2) }}</td>
+                                    <td class="text-center">{{ $item['viajes_compras'] }}</td>
+                                    <td class="text-center">{{ $item['despachos_compras'] }}</td>
+                                    <td class="text-end text-info fw-bold">{{ number_format($item['litros_compras'], 2) }}</td>
+                                    <td class="text-end fw-bold">{{ number_format($item['total_litros'], 2) }}</td>
+                                    <td class="text-end fw-bold {{ $dif >= 0 ? 'text-primary' : 'text-danger' }}">
+                                        {{ number_format($dif, 2) }}
                                     </td>
                                 </tr>
                             @empty
-                                <tr><td colspan="6" class="text-center">Sin datos registrados para el rango seleccionado.</td></tr>
+                                <tr><td colspan="10" class="text-center">Sin datos registrados para el rango seleccionado.</td></tr>
                             @endforelse
                         </tbody>
+                        @if($tablaAgrupada && $tablaAgrupada->count() > 0)
+                            <tfoot class="table-light fw-bold">
+                                <tr>
+                                    <td colspan="2" class="text-end">TOTALES</td>
+                                    <td class="text-center">{{ $tablaAgrupada->sum('viajes_ventas') }}</td>
+                                    <td class="text-center">{{ $tablaAgrupada->sum('despachos_ventas') }}</td>
+                                    <td class="text-end text-success">{{ number_format($tablaAgrupada->sum('litros_ventas'), 2) }}</td>
+                                    <td class="text-center">{{ $tablaAgrupada->sum('viajes_compras') }}</td>
+                                    <td class="text-center">{{ $tablaAgrupada->sum('despachos_compras') }}</td>
+                                    <td class="text-end text-info">{{ number_format($tablaAgrupada->sum('litros_compras'), 2) }}</td>
+                                    <td class="text-end">{{ number_format($tablaAgrupada->sum('total_litros'), 2) }}</td>
+                                    <td class="text-end">{{ number_format($tablaAgrupada->sum('litros_ventas') - $tablaAgrupada->sum('litros_compras'), 2) }}</td>
+                                </tr>
+                            </tfoot>
+                        @endif
                     </table>
                 </div>
             </div>
@@ -987,26 +1016,21 @@
                 credits: { enabled: false }
             };
 
-            const dataVolumenCliente = @json($volumenPorCliente ?? []);
+          const dataVolumenCliente = @json($volumenPorCliente ?? []);
             const dataDespachosCliente = @json($despachosPorCliente ?? []);
-            const dataViajesMes = @json($viajesPorMes ?? []);
-            const dataVolumenMes = @json($volumenPorMes ?? []);
-
-            if (document.getElementById('viajesMesChart')) {
-                Highcharts.chart('viajesMesChart', Highcharts.merge(commonColumnOptions, {
-                    xAxis: { categories: Object.keys(dataViajesMes) },
-                    series: [{ name: 'Viajes', data: Object.values(dataViajesMes), color: '#4e73df' }]
-                }));
-            }
-
-            if (document.getElementById('volumenMesChart')) {
+            const seriesMes = @json($seriesMesComparativa ?? []);
+            if (seriesMes.length > 0 && document.getElementById('volumenMesChart')) {
                 Highcharts.chart('volumenMesChart', Highcharts.merge(commonColumnOptions, {
-                    xAxis: { categories: Object.keys(dataVolumenMes) },
+                    xAxis: { categories: seriesMes.map(r => r.label) },
                     yAxis: { min: 0, title: { text: 'Litros (Lts)' } },
-                    series: [{ name: 'Volumen (Lts)', data: Object.values(dataVolumenMes), color: '#1cc88a' }]
+                    tooltip: { shared: true },
+                    series: [
+                        { name: 'Ventas (Lts)', data: seriesMes.map(r => r.litros_ventas), color: '#1cc88a' },
+                        { name: 'Compras (Lts)', data: seriesMes.map(r => r.litros_compras), color: '#36b9cc' }
+                    ]
                 }));
             }
-
+            
             if (document.getElementById('volumenClienteChart')) {
                 Highcharts.chart('volumenClienteChart', Highcharts.merge(commonColumnOptions, {
                     xAxis: { categories: Object.keys(dataVolumenCliente) },

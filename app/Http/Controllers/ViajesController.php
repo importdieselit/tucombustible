@@ -1926,12 +1926,35 @@ public function updateGuiaData(Request $request, $viajeId)
 
         $tablaAgrupada = $gruposMes->map(function ($items, $ym) {
             $fecha = \Carbon\Carbon::createFromFormat('Y-m', $ym)->locale('es');
+
+            $viajesVentas = $items->whereIn('tipo_planificacion', [1, 2]);
+            $viajesCompras = $items->where('tipo_planificacion', 4);
+
+            $litrosVentas = $viajesVentas->sum(function ($v) {
+                return $v->despachos->count() > 0
+                    ? $v->despachos->whereIn('cliente_id', $v->despachos->pluck('cliente_id'))->sum('litros')
+                    : $v->litros_filtrados;
+            });
+
+            // Si ya transformaste $v->litros_filtrados, puedes usar directamente:
+            $litrosVentas = $viajesVentas->sum('litros_filtrados');
+            $litrosCompras = $viajesCompras->sum('litros_filtrados');
+
+            $despachosVentas = $viajesVentas->sum(fn($v) => $v->despachos->count() > 0 ? $v->despachos->count() : 1);
+            $despachosCompras = $viajesCompras->sum(fn($v) => $v->despachos->count() > 0 ? $v->despachos->count() : 1);
+
             return [
-                'criterio'        => ucfirst($fecha->translatedFormat('M Y')), // Ej: Dic 2026
-                'clave_orden'     => $ym,
-                'total_viajes'    => $items->count(),
-                'total_despachos' => $items->sum(fn($v) => $v->despachos->count() > 0 ? $v->despachos->count() : 1),
-                'total_litros'    => $items->sum('litros_filtrados'),
+                'criterio'          => ucfirst($fecha->translatedFormat('M Y')),
+                'clave_orden'       => $ym,
+                'viajes_ventas'     => $viajesVentas->count(),
+                'despachos_ventas'  => $despachosVentas,
+                'litros_ventas'     => $litrosVentas,
+                'viajes_compras'    => $viajesCompras->count(),
+                'despachos_compras' => $despachosCompras,
+                'litros_compras'    => $litrosCompras,
+                'total_viajes'      => $items->count(),
+                'total_litros'      => $litrosVentas + $litrosCompras,
+                'balance_litros'    => $litrosVentas - $litrosCompras,
             ];
         })->values();
 
@@ -1960,6 +1983,17 @@ public function updateGuiaData(Request $request, $viajeId)
             return [$label => round($items->sum('litros_filtrados'), 2)];
         });
 
+       $seriesMesComparativa = $viajes->groupBy(fn($v) => \Carbon\Carbon::parse($v->fecha_salida)->format('Y-m'))
+        ->sortKeys()
+        ->map(function ($items, $ym) {
+            $label = ucfirst(\Carbon\Carbon::createFromFormat('Y-m', $ym)->locale('es')->translatedFormat('M Y'));
+            return [
+                'label'          => $label,
+                'litros_ventas'  => round($items->whereIn('tipo_planificacion', [1, 2])->sum('litros_filtrados'), 2),
+                'litros_compras' => round($items->where('tipo_planificacion', 4)->sum('litros_filtrados'), 2),
+            ];
+        })->values();
+
     return view('viajes.reporte_estrategico', compact(
         'viajes', 'tablaAgrupada', 'tablaAgrupadaAyudantes', 'tablasPorTipo', 'despachosDetalle',
         'tablaAgrupadaSucursales', 'tablaClientesFiltrados', 'agruparPor', 'totalViajes',
@@ -1969,7 +2003,7 @@ public function updateGuiaData(Request $request, $viajeId)
         'viajesPorStatus', 'volumenPorCliente', 'despachosPorCliente', 'choferes', 'clientes',
         'tiposCombustible', 'destinos', 'estadosDisponibles', 'mapaTipos', 'fechaInicio',
         'fechaFin', 'choferId', 'clienteId', 'tipoCombustibleId', 'destino', 'status',
-        'tipoOperacion', 'viajesPorMes', 'volumenPorMes'
+        'tipoOperacion', 'viajesPorMes', 'volumenPorMes', 'seriesMesComparativa'
     ));
 }
 }
