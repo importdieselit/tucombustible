@@ -882,7 +882,7 @@
             @endforeach
         @endif
 
-    @else
+    @elseif(!isset($clienteIdsSeleccionados) || count($clienteIdsSeleccionados) === 0)
         <!-- TABLA DETALLADA GENERAL -->
         <div class="card shadow mb-4">
             <div class="card-header py-3">
@@ -939,7 +939,89 @@
                 </div>
             </div>
         </div>
-   
+    @elseif($agruparPor === 'mes_anio')
+        <div class="card shadow mb-4">
+            <div class="card-header py-3 bg-dark text-white">
+                <h6 class="m-0 font-weight-bold"><i class="fas fa-calendar-alt"></i> Resumen Agrupado por Mes - Año</h6>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-bordered table-striped" width="100%">
+                        <thead class="table-dark">
+                            <tr>
+                                <th>#</th>
+                                <th>Mes - Año</th>
+                                <th class="text-center">Total Viajes</th>
+                                <th class="text-center">Total Despachos</th>
+                                <th class="text-end">Volumen Total (Lts)</th>
+                                <th class="text-center">% Part. Viajes</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse($tablaAgrupada as $item)
+                                <tr>
+                                    <td>{{ $loop->iteration }}</td>
+                                    <td class="fw-bold">{{ $item['criterio'] }}</td>
+                                    <td class="text-center">{{ $item['total_viajes'] }}</td>
+                                    <td class="text-center">{{ $item['total_despachos'] }}</td>
+                                    <td class="text-end text-success fw-bold">{{ number_format($item['total_litros'], 2) }}</td>
+                                    <td class="text-center">
+                                        {{ $totalViajes > 0 ? number_format(($item['total_viajes'] / $totalViajes) * 100, 1) : 0 }}%
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="6" class="text-center">Sin datos registrados para el rango seleccionado.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        @if($tablasPorTipo)
+            @foreach($tablasPorTipo as $nombreMes => $viajesMes)
+                <div class="card shadow mb-4">
+                    <div class="card-header py-3 bg-light border-left-primary">
+                        <h6 class="m-0 font-weight-bold text-primary">
+                            <i class="fas fa-calendar-day"></i> Detalle: {{ ucfirst($nombreMes) }}
+                            <span class="badge bg-primary ms-2">{{ $viajesMes->count() }} Viajes</span>
+                        </h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-striped table-sm" width="100%">
+                                <thead class="table-secondary">
+                                    <tr>
+                                        <th>ID Viaje</th>
+                                        <th>Fecha</th>
+                                        <th>Tipo Operación</th>
+                                        <th>Combustible</th>
+                                        <th>Destino</th>
+                                        <th>Chofer</th>
+                                        <th class="text-end">Volumen (Lts)</th>
+                                        <th>Cliente(s) Despachado(s)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach($viajesMes as $viaje)
+                                        <tr>
+                                            <td><a href="{{ route('viajes.show', $viaje->id) }}" target="_blank">#{{ $viaje->id }}</a></td>
+                                            <td>{{ \Carbon\Carbon::parse($viaje->fecha_salida)->format('d/m/Y H:i') }}</td>
+                                            <td><span class="badge bg-light text-dark border">{{ $mapaTipos[$viaje->tipo_planificacion] ?? 'N/A' }}</span></td>
+                                            <td class="text-center"><span class="badge bg-info text-dark">{{ $viaje->nombre_combustible }}</span></td>
+                                            <td>{{ $viaje->destino_ciudad ?? 'N/A' }}</td>
+                                            <td>{{ $viaje->chofer->persona->nombre ?? 'N/A' }} {{ $viaje->chofer->persona->apellido ?? '' }}</td>
+                                            <td class="text-end fw-bold">{{ number_format($viaje->litros_filtrados, 2) }}</td>
+                                            <td><small>{{ $viaje->clientes_despachados }}</small></td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            @endforeach
+        @endif
     @endif
 </div>
 @push('scripts')
@@ -962,7 +1044,6 @@
         });
     });
 </script>
-
 
 <script>
     (function() {
@@ -1010,21 +1091,26 @@
                 credits: { enabled: false }
             };
 
-          const dataVolumenCliente = @json($volumenPorCliente ?? []);
+            const dataVolumenCliente = @json($volumenPorCliente ?? []);
             const dataDespachosCliente = @json($despachosPorCliente ?? []);
-            const seriesMes = @json($seriesMesComparativa ?? []);
-            if (seriesMes.length > 0 && document.getElementById('volumenMesChart')) {
-                Highcharts.chart('volumenMesChart', Highcharts.merge(commonColumnOptions, {
-                    xAxis: { categories: seriesMes.map(r => r.label) },
-                    yAxis: { min: 0, title: { text: 'Litros (Lts)' } },
-                    tooltip: { shared: true },
-                    series: [
-                        { name: 'Ventas (Lts)', data: seriesMes.map(r => r.litros_ventas), color: '#1cc88a' },
-                        { name: 'Compras (Lts)', data: seriesMes.map(r => r.litros_compras), color: '#36b9cc' }
-                    ]
+            const dataViajesMes = @json($viajesPorMes ?? []);
+            const dataVolumenMes = @json($volumenPorMes ?? []);
+
+            if (document.getElementById('viajesMesChart')) {
+                Highcharts.chart('viajesMesChart', Highcharts.merge(commonColumnOptions, {
+                    xAxis: { categories: Object.keys(dataViajesMes) },
+                    series: [{ name: 'Viajes', data: Object.values(dataViajesMes), color: '#4e73df' }]
                 }));
             }
-            
+
+            if (document.getElementById('volumenMesChart')) {
+                Highcharts.chart('volumenMesChart', Highcharts.merge(commonColumnOptions, {
+                    xAxis: { categories: Object.keys(dataVolumenMes) },
+                    yAxis: { min: 0, title: { text: 'Litros (Lts)' } },
+                    series: [{ name: 'Volumen (Lts)', data: Object.values(dataVolumenMes), color: '#1cc88a' }]
+                }));
+            }
+
             if (document.getElementById('volumenClienteChart')) {
                 Highcharts.chart('volumenClienteChart', Highcharts.merge(commonColumnOptions, {
                     xAxis: { categories: Object.keys(dataVolumenCliente) },
